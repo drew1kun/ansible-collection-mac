@@ -2,45 +2,71 @@
 # tasks file for ansible-macterm
 
 - name: '[main] Determine brew prefix'
-  ansible.builtin.command: 'brew --prefix'
+  ansible.builtin.command:
+    argv:
+      - brew
+      - --prefix
   environment:
-    PATH: "/opt/homebrew/bin:/usr/local/bin:{{ ansible_env.PATH }}"
+    PATH: "{{ ansible_facts['env']['PATH'] }}:/opt/homebrew/bin:/usr/local/bin"
   register: macterm_brew_prefix
   changed_when: false
-  tags: macterm
+  check_mode: false
+  become: false
+  when: (macterm_iterm2 | bool) or (macterm_fingerprint_sensor | bool)
+  tags: &macterm_iterm2_fingerprint_tags
+    - macterm
+    - macterm_iterm2
+    - macterm_fingerprint
+
+- name: '[main] Ensure profile cache directory exists'
+  ansible.builtin.file:
+    path: ~/.cache
+    state: directory
+    mode: "0700"
+  become: false
+  tags: &macterm_iterm2_tags
+    - macterm
+    - macterm_iterm2
+
+- name: '[main] Clone terminal profiles from repo'
+  ansible.builtin.git:
+    repo: https://github.com/drew1kun/terminal_profiles.git
+    dest: ~/.cache/terminal_profiles
+    version: "{{ macterm_colorscheme | lower }}"
+    depth: 1
+  register: macterm_profile_download
+  until: macterm_profile_download is succeeded
+  retries: 3
+  delay: 2
+  become: false
+  tags: *macterm_iterm2_tags
 
 - name: '[main] Import Terminal app tasks'
-  ansible.builtin.import_tasks:
-    file: terminal_app.yml
-  tags: macterm
+  ansible.builtin.import_tasks: terminal_app.yml
+  become: false
+  tags:
+    - macterm
 
 - name: '[main] Include iTerm2 tasks'
   ansible.builtin.include_tasks:
     file: iterm2.yml
     apply:
-      tags:
-        - macterm
-        - macterm_iterm2
-  when: macterm_iterm2
-  tags:
-    - macterm
-    - macterm_iterm2
+      become: false
+      tags: *macterm_iterm2_tags
+  when: macterm_iterm2 | bool
+  tags: *macterm_iterm2_tags
 
 - name: '[main] Include Fingerprint sensor tasks'
   ansible.builtin.include_tasks:
     file: fingerprint_sensor.yml
     apply:
-      tags:
+      become: false
+      tags: &macterm_fingerprint_tags
         - macterm
         - macterm_fingerprint
-  when: macterm_fingerprint_sensor
-  tags:
-    - macterm
-    - macterm_fingerprint
+  when: macterm_fingerprint_sensor | bool
+  tags: *macterm_fingerprint_tags
 
 - name: '[main] Flush all handlers'
   ansible.builtin.meta: flush_handlers
-  tags:
-    - macterm
-    - macterm_iterm2
-    - macterm_fingerprint
+  tags: *macterm_iterm2_fingerprint_tags

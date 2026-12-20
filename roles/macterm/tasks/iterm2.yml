@@ -1,37 +1,48 @@
 ---
-# tasks file for iTerm2.yml
+# tasks file for iterm2.yml
 
 - name: '[iTerm2] Ensure iTerm2 is installed using Homebrew Cask'
   community.general.homebrew_cask:
     name: iterm2
+    path: "{{ macterm_brew_prefix.stdout | trim }}/bin"
     state: present
   register: macterm_iterm2_result
   until: macterm_iterm2_result is succeeded
-  when: macterm_iterm2
+  retries: 3
+  delay: 2
 
-- name: '[iTerm2] Make sure iTerm2 is not running'
-  ansible.builtin.shell: killall iTerm2 && sleep 10 || echo 'iTerm2_NOT_STARTED'
-  register: macterm_pkill
-  changed_when: "'iTerm2_NOT_STARTED' not in macterm_pkill.stdout"
-  when: macterm_iterm2
+- name: '[iTerm2] Deploy iTerm2 preferences'
+  when: not ansible_check_mode
+  block:
+    - name: '[iTerm2] Check if iTerm2 preferences need updating'
+      ansible.builtin.copy:
+        src: ~/.cache/terminal_profiles/com.googlecode.iterm2.plist
+        dest: ~/Library/Preferences/com.googlecode.iterm2.plist
+        mode: "0600"
+        remote_src: true
+      check_mode: true
+      register: macterm_iterm2_profile_check
 
-- name: '[iTerm2] Clone iTerm2 profile from repo'
-  ansible.builtin.git:
-    repo: https://github.com/drew1kun/terminal_profiles.git
-    dest: /tmp/terminal_profiles
-    version: "{{ macterm_colorscheme|lower }}"
-    depth: 1
-  register: macterm_iterm2_profile_download
-  until: macterm_iterm2_profile_download is succeeded
-  when: macterm_iterm2
+    # The application must close before copying, not at handler flush.
+    - name: '[iTerm2] Close iTerm2 before updating its preferences'
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/killall
+          - iTerm2
+      register: macterm_pkill
+      changed_when: macterm_pkill.rc == 0
+      failed_when: macterm_pkill.rc not in [0, 1]
+      when: macterm_iterm2_profile_check.changed  # noqa: no-handler
 
-- name: '[iTerm2] Copy iTerm2 preferences'
-  ansible.builtin.copy:
-    src: /tmp/terminal_profiles/com.googlecode.iterm2.plist
-    dest: ~/Library/Preferences/
-    owner: "{{ ansible_user_id }}"
-    group: staff
-    mode: 0600
-    remote_src: true
-  when: macterm_iterm2
-  notify: Read new iTerm profile after copying
+    - name: '[iTerm2] Wait for iTerm2 to exit'
+      ansible.builtin.wait_for:
+        timeout: 10
+      when: (macterm_pkill.rc | default(1)) == 0
+
+    - name: '[iTerm2] Copy iTerm2 preferences'
+      ansible.builtin.copy:
+        src: ~/.cache/terminal_profiles/com.googlecode.iterm2.plist
+        dest: ~/Library/Preferences/com.googlecode.iterm2.plist
+        mode: "0600"
+        remote_src: true
+      notify: Read new iTerm profile after copying

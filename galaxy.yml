@@ -1,11 +1,11 @@
 ---
 namespace: drew1kun
 name: mac
-version: 1.1.6
+version: 1.2.0
 readme: README.md
 authors:
   - drew1kun <10493450+drew1kun@users.noreply.github.com>
-description: Ansible Collection of roles for programmatic MacOS workstation configuration.
+description: Ansible collection of roles for programmatic macOS workstation configuration.
 
 # The path to the license file for the collection. This path is relative to the root of the collection. This key is
 # mutually exclusive with 'license'
@@ -22,8 +22,8 @@ tags:
   - pf
   - refind
 
-#dependencies:
-#  community.general: ">=3.0.0"
+# dependencies:
+#   community.general: ">=3.0.0"
 
 repository: https://github.com/drew1kun/ansible-collection-mac.git
 documentation: https://github.com/drew1kun/ansible-collection-mac/blob/main/README.md
@@ -31,5 +31,7 @@ homepage: https://github.com/drew1kun/ansible-collection-mac
 issues: https://github.com/drew1kun/ansible-collection-mac/issues
 
 build_ignore:
-- '*.tar.gz'
-- 'signatures'
+  - signatures
+  - scripts
+  - '*.tar.gz'
+  - .git

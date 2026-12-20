@@ -1,15 +1,15 @@
 ---
 galaxy_info:
   role_name: mas
-  author: drew1kun (forked from geerlingguy.mas)
-  description: Ansible role for installing the apps from MacOS App Store.
+  author: drew1kun
+  description: |
+    Ansible role for installing apps from the macOS App Store.
   license: "license (BSD, MIT)"
-  min_ansible_version: 2.4
+  min_ansible_version: "2.18"
   platforms:
-    - name: GenericUNIX
+    - name: MacOSX
       versions:
         - all
-        - any
   galaxy_tags:
     - development
     - system
@@ -20,3 +20,5 @@ galaxy_info:
     - macos
     - osx
     - workstation
+
+dependencies: []

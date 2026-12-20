@@ -2,9 +2,10 @@
 galaxy_info:
   role_name: macdock
   author: drew1kun
-  description: Ansible role for automatic Dock configuration on MacOS.
+  description: |
+    Ansible role for automatic Dock configuration on MacOS.
   license: MIT
-  min_ansible_version: 1.2
+  min_ansible_version: "2.18"
   platforms:
     - name: MacOSX
       versions:
@@ -14,3 +15,5 @@ galaxy_info:
     - osx
     - dock
     - workstation
+
+dependencies: []

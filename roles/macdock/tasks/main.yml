@@ -1,14 +1,16 @@
 ---
 # tasks file for ansible-macdock
 
-- name: "[macdock] Import tasks from look.yml"
-  import_tasks: look.yml
+- name: '[macdock] Configure Dock layout'
+  ansible.builtin.import_tasks: look.yml
+  become: false
   tags:
     - macdock
     - macdock_look
 
-- name: "[macdock] Import tasks from defaults.yml"
-  import_tasks: defaults.yml
+- name: '[macdock] Configure Dock preferences'
+  ansible.builtin.import_tasks: defaults.yml
+  become: false
   tags:
     - macdock
     - macdock_defaults

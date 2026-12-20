@@ -1,23 +1,112 @@
 ---
-- name: "[macdock_look] Ensure dockutil is installed"
-  # temporary solution to https://github.com/kcrawford/dockutil/issues/127
-  # This should not be cask in the future and should not require password
-  community.general.homebrew_cask:
-    name: hpedrorodrigues/tools/dockutil
+- name: '[look] Detect Homebrew installation prefix'
+  ansible.builtin.command:
+    argv:
+      - brew
+      - --prefix
+  register: macdock_homebrew_prefix
+  changed_when: false
+  check_mode: false
+
+- name: '[look] Determine dockutil executable path'
+  ansible.builtin.set_fact:
+    macdock_dockutil_path: "{{ macdock_homebrew_prefix.stdout | trim }}/bin/dockutil"
+
+- name: '[look] Ensure dockutil is installed'
+  community.general.homebrew:
+    name: dockutil
+    path: "{{ macdock_homebrew_prefix.stdout | trim }}/bin"
     state: present
-    sudo_password: "{{ macdock_become_pass|default(omit) }}"
-  register: macdock_dockutils_result
-  until: macdock_dockutils_result is successful
 
-- name: "[macdock_look] Remove all dock items"
-  ansible.builtin.command: "/usr/local/bin/dockutil --remove all --no-restart"
+- name: '[look] Configure Dock layout'
+  when: not ansible_check_mode
+  block:
+    - name: '[look] Retrieve current Dock items'
+      ansible.builtin.command:
+        argv:
+          - "{{ macdock_dockutil_path }}"
+          - --list
+      register: macdock_current
+      changed_when: false
 
-- name: "[macdock_look] Add items to dock"
-  ansible.builtin.command: >
-    /usr/local/bin/dockutil \
-      --add '{{ item.path }}' \
-      --position {{ item.pos }} \
-      --section {{ item.section | default('apps') }} \
-      --no-restart
-  with_items: "{{ macdock_add_items }}"
-  notify: Restart Dock
+    - name: '[look] Validate Dock listing format'
+      ansible.builtin.assert:
+        that:
+          - item.split('\t') | length >= 3
+          - >-
+            (item.split('\t')[2] | lower | replace('-', '')) in
+            ['persistentapps', 'persistentothers', 'recentapps']
+        fail_msg: Unexpected dockutil output format
+        quiet: true
+      loop: "{{ macdock_current.stdout_lines }}"
+
+    - name: '[look] Normalize current and desired Dock layouts'
+      ansible.builtin.set_fact:
+        macdock_current_layout: >-
+          {%- set ns = namespace(items=[]) -%}
+          {%- for section in ['apps', 'others'] -%}
+            {%- for line in macdock_current.stdout_lines -%}
+              {%- set fields = line.split('\t') -%}
+              {%- if (fields[2] | lower | replace('-', '')) == ('persistent' ~ section) -%}
+                {%- set path = fields[1]
+                    | regex_replace('^file://', '')
+                    | replace('+', '%2B')
+                    | urldecode
+                    | regex_replace('/+$', '') -%}
+                {%- set ns.items = ns.items + [[section, path]] -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.items }}
+        macdock_desired_layout: >-
+          {%- set ns = namespace(items=[]) -%}
+          {%- for section in ['apps', 'others'] -%}
+            {%- for item in macdock_add_items | sort(attribute='pos') -%}
+              {%- if (item.section | default('apps')) == section -%}
+                {%- set ns.items = ns.items + [
+                    [section, item.path | regex_replace('/+$', '')]
+                ] -%}
+              {%- endif -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ ns.items }}
+
+    - name: '[look] Rebuild Dock layout if required'
+      when: macdock_current_layout != macdock_desired_layout
+      block:
+        - name: '[look] Verify desired Dock item paths exist'
+          ansible.builtin.stat:
+            path: "{{ item.path }}"
+          register: macdock_item_stat
+          failed_when: not macdock_item_stat.stat.exists
+          loop: "{{ macdock_add_items }}"
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: '[look] Remove all Dock items'
+          ansible.builtin.command:
+            argv:
+              - "{{ macdock_dockutil_path }}"
+              - --remove
+              - all
+              - --no-restart
+          changed_when: true
+          when: macdock_current_layout | length > 0
+          notify: Restart Dock
+
+        - name: '[look] Add Dock items'
+          ansible.builtin.command:
+            argv:
+              - "{{ macdock_dockutil_path }}"
+              - --add
+              - "{{ item.path }}"
+              - --position
+              - "{{ item.pos | string }}"
+              - --section
+              - "{{ item.section | default('apps') }}"
+              - --no-restart
+          loop: "{{ macdock_add_items | sort(attribute='pos') }}"
+          loop_control:
+            label: "{{ item.name }}"
+          changed_when: true
+          notify: Restart Dock

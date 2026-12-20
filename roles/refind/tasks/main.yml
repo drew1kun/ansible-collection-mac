@@ -1,68 +1,123 @@
 ---
-# tasks file for ansible-refind
+# Tasks file for ansible-refind
 
-- name: '[refind] Download latest rEFInd prebuilt binary'
-  ansible.builtin.unarchive:
-    src: https://sourceforge.net/projects/refind/files/latest/download/
-    dest: "/tmp"
-    remote_src: yes
-    # retries: 3
-    # delay: 1
-  register: refind_zip
-  until: refind_zip is succeeded
-  tags: refind
-
-- name: '[refind] Check if /usr/local/bin/mountesp binary exists'
+- name: '[refind] Check if mountesp executable exists'
   ansible.builtin.stat:
     path: /usr/local/bin/mountesp
   register: refind_mountesp
-  tags: refind
+  tags: &refind_tags
+    - refind
 
-- name: '[refind] Run refind-install OSX/Linux installation wrapper script'
-  ansible.builtin.command: "{{ refind_zip.dest | replace('.zip', '') }}/refind-install"
-  become: yes
-  register: refind_install
-  when: not refind_mountesp.stat.exists or refind_force_install
-  tags: refind
+- name: '[refind] Install rEFInd'
+  when:
+    - not ansible_check_mode
+    - not refind_mountesp.stat.exists or (refind_force_install | default(false) | bool)
+  tags: *refind_tags
+  block:
+    - name: '[refind] Create temporary installation directory'
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: refind-
+      register: refind_tmp
 
-- name: '[refind] Check if /Volumes/ESP is mounted'
-  ansible.builtin.command: mount
-    warn=no  # Ugly, but must use '=' instead of ':'
+    - name: '[refind] Download and extract latest rEFInd prebuilt binary'
+      ansible.builtin.unarchive:
+        src: https://sourceforge.net/projects/refind/files/latest/download/
+        dest: "{{ refind_tmp.path }}"
+        remote_src: true
+      register: refind_zip
+      until: refind_zip is succeeded
+      retries: 3
+      delay: 2
+
+    - name: '[refind] Locate refind-install executable'
+      ansible.builtin.find:
+        paths: "{{ refind_tmp.path }}"
+        patterns: refind-install
+        file_type: file
+        recurse: true
+      register: refind_installer
+
+    - name: '[refind] Validate installation archive'
+      ansible.builtin.assert:
+        that:
+          - refind_installer.matched == 1
+        fail_msg: Expected exactly one refind-install executable
+
+    - name: '[refind] Run installation wrapper script'
+      ansible.builtin.command:
+        cmd: "{{ refind_installer.files[0].path }}"
+        chdir: "{{ refind_installer.files[0].path | dirname }}"
+      become: true
+      register: refind_install
+      changed_when: true
+
+  always:
+    - name: '[refind] Remove temporary installation directory'
+      ansible.builtin.file:
+        path: "{{ refind_tmp.path }}"
+        state: absent
+      when: refind_tmp.path is defined
+
+- name: '[refind] Gather mounted filesystem facts'
+  ansible.builtin.mount_facts:
+    sources:
+      - mount
+    mount_binary: /sbin/mount
   register: refind_mount
-  changed_when: false
-  tags: refind
+  tags: *refind_tags
 
 - name: '[refind] Mount ESP volume under /Volumes/ESP'
-  ansible.builtin.command: /usr/local/bin/mountesp
+  ansible.builtin.command:
+    cmd: /usr/local/bin/mountesp
+  become: true
   register: refind_mountesp_result
-  become: yes
+  changed_when: true
   when:
-    - refind_mountesp.stat.exists
-    - not refind_install.changed
-    - "'/Volumes/ESP' not in refind_mount.stdout"
-    # - ansible_mounts | selectattr('mount','equalto','/Volumes/ESP') | list | count > 0
-  tags: refind
+    - not ansible_check_mode
+    - "'/Volumes/ESP' not in refind_mount.ansible_facts.mount_points"
+  tags: *refind_tags
 
-- name: '[refind] Copy custom rEFInd OS icons'
-  ansible.builtin.get_url:
-    url: "{{ icon.url }}"
-    dest: "{{ icon.dest }}"
-    mode: 0644
-    owner: "{{ ansible_user_id }}"
-    group: staff
-    checksum: "{{ icon.checksum }}"
-  register: refind_download_icons
-  until: refind_download_icons is succeeded
-  loop: "{{ refind_custom_icons | flatten(levels=1) }}"
-  loop_control:
-    loop_var: icon
-  tags: refind
+- name: '[refind] Refresh mounted filesystem facts'
+  ansible.builtin.mount_facts:
+    sources:
+      - mount
+    mount_binary: /sbin/mount
+  register: refind_mount
+  tags: *refind_tags
 
-- name: '[refind] Copy rEFInd config'
-  ansible.builtin.copy:
-    src: refind.conf
-    dest: /Volumes/ESP/EFI/refind/
-    mode: 0644
-    owner: "{{ ansible_user_id }}"
-    group: staff
-  tags: refind
+- name: '[refind] Verify ESP volume is mounted'
+  ansible.builtin.assert:
+    that:
+      - "'/Volumes/ESP' in refind_mount.ansible_facts.mount_points"
+    fail_msg: ESP volume is not mounted under /Volumes/ESP
+  when: not ansible_check_mode
+  tags: *refind_tags
+
+- name: '[refind] Deploy custom configuration'
+  when: "'/Volumes/ESP' in refind_mount.ansible_facts.mount_points"
+  tags: *refind_tags
+  block:
+    - name: '[refind] Copy custom rEFInd OS icons'
+      ansible.builtin.get_url:
+        url: "{{ icon.url }}"
+        dest: "{{ icon.dest }}"
+        mode: "0644"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: staff
+        checksum: "{{ icon.checksum }}"
+      register: refind_download_icons
+      until: refind_download_icons is succeeded
+      retries: 3
+      delay: 2
+      loop: "{{ refind_custom_icons | flatten(levels=1) }}"
+      loop_control:
+        loop_var: icon
+
+    - name: '[refind] Copy rEFInd config'
+      ansible.builtin.copy:
+        src: refind.conf
+        dest: /Volumes/ESP/EFI/refind/
+        mode: "0644"
+        owner: "{{ ansible_facts['user_id'] }}"
+        group: staff

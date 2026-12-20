@@ -1,2 +1,0 @@
----
-pf_conf: "/etc/pf.{{ pf_domain }}.conf"

@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Check current directory for ansible-created backup of this file.
+
+# If there are any typos happen and you need to fix it do the following:
+# 1. Enable root user:
+#    Directory Utility > Edit (top macos panel with apple icon) > Enable root
+# 2. Use `su` in shell to login as root and `chmod +w /etc/pam.d/sudo`
+# 3. Finally fix the typo and do `chmod -w /etc/pam.d/sudo`
+# Alternatively, single-user mode can be used.
+
+# sudo: auth account password session
+auth       optional       {{ macterm_brew_prefix.stdout | trim }}/lib/pam/pam_reattach.so ignore_ssh
+auth       sufficient     pam_tid.so

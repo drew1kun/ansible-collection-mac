@@ -1,42 +1,48 @@
 ---
 # defaults file for ansible-macdock
 
-# temporary solution to https://github.com/kcrawford/dockutil/issues/127
-# This should not be cask in the future and should not require password
-macdock_become_pass: 'secure_sudo_password'
-
 macdock_hide: false  # Automatically hide/show dock?
 macdock_magnify: false  # Use dock magnify effect?
 
 macdock_add_items:
-  # others section:
+  # Others section:
   - name: Applications
-    path: "/Applications"
+    path: /Applications
     pos: 1
     section: others
-  # apps section:
+
+  # Apps section:
   - name: Safari
-    path: "/Applications/Safari.app"
+    path: /Applications/Safari.app
     pos: 1
     section: apps  # `apps | others`. If not specified, it defaults to `apps`
+
   - name: Calculator
-    path: "/System/Applications/Calculator.app"
+    path: /System/Applications/Calculator.app
     pos: 2
-  - name: System Preferences
-    path: "/System/Applications/System Preferences.app"
+    section: apps
+
+  - name: System Settings
+    path: /System/Applications/System Settings.app
     pos: 3
+    section: apps
+
   - name: Console
-    path: "/System/Applications/Utilities/Console.app"
+    path: /System/Applications/Utilities/Console.app
     pos: 4
+    section: apps
+
   - name: Activity Monitor
-    path: "/System/Applications/Utilities/Activity Monitor.app"
+    path: /System/Applications/Utilities/Activity Monitor.app
     pos: 5
-  - name: Network Utility
-    path: "/System/Library/CoreServices/Applications/Network Utility.app"
-    pos: 6
+    section: apps
+
   - name: Screen Sharing
-    path: "/System/Library/CoreServices/Applications/Screen Sharing.app"
-    pos: 7
+    path: /System/Applications/Utilities/Screen Sharing.app
+    pos: 6
+    section: apps
+
   - name: Terminal
-    path: "/System/Applications/Utilities/Terminal.app"
-    pos: 8
+    path: /System/Applications/Utilities/Terminal.app
+    pos: 7
+    section: apps

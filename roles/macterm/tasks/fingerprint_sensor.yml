@@ -1,62 +1,102 @@
 ---
-# tasks file for fingerprint_sensor.yml
+# Tasks file for fingerprint_sensor.yml
 
 # PAM and sudo using fingerprint
-- name: '[fingerprint] Install pam-reattach custom pam-reattach module (sudo with FP sensor, works with iTerm2 & Tmux)'
+- name: '[fingerprint] Install pam-reattach'
   community.general.homebrew:
     name: pam-reattach
+    path: "{{ macterm_brew_prefix.stdout | trim }}/bin"
     state: present
   register: macterm_pam_install
   until: macterm_pam_install is succeeded
+  retries: 3
+  delay: 2
 
 - name: '[fingerprint] Check if pam-reattach was correctly installed'
   ansible.builtin.stat:
-    path: "{{ macterm_brew_prefix.stdout }}/lib/pam/pam_reattach.so"
+    path: "{{ macterm_brew_prefix.stdout | trim }}/lib/pam/pam_reattach.so"
   register: macterm_pam_reattach_so
 
-- name: '[fingerprint] Modify PAM config for sudo to make Fingerprint work with iTerm & Tmux'
+- name: '[fingerprint] Read system sudo PAM configuration'
+  ansible.builtin.slurp:
+    src: /etc/pam.d/sudo
+  register: macterm_sudo_pam
+
+- name: '[fingerprint] Verify sudo_local is supported'
+  ansible.builtin.assert:
+    that:
+      - (macterm_sudo_pam.content | b64decode) is search('(?m)^auth[ \t]+include[ \t]+sudo_local[ \t]*$')
+    fail_msg: >-
+      The system sudo PAM configuration does not include sudo_local.
+      Restore the vendor configuration or review it manually before enabling Touch ID.
+    quiet: true
+
+- name: '[fingerprint] Verify the pam-reattach library exists'
+  ansible.builtin.assert:
+    that:
+      - macterm_pam_reattach_so.stat.exists
+    fail_msg: pam-reattach was not found in the detected Homebrew prefix
+    quiet: true
+  when: not ansible_check_mode
+
+- name: '[fingerprint] Configure sudo_local for Touch ID in iTerm2 and tmux'
   ansible.builtin.template:
-    src: etc.pam.d.sudo.j2
-    dest: /etc/pam.d/sudo
+    src: etc.pam.d.sudo_local.j2
+    dest: /etc/pam.d/sudo_local
     backup: true
     owner: root
     group: wheel
-    mode: 0444
+    mode: "0444"
   become: true
-  become_method: sudo
+  become_method: ansible.builtin.sudo
   when: macterm_pam_reattach_so.stat.exists
 
 # GPG and pinentry using fingerprint
-- name: '[fingerprint] Install packages: pinentry-mac, pinentry-touchid (gpg passphrases with fingerprint)'
+- name: '[fingerprint] Trust pinentry-touchid Homebrew formula'
+  ansible.builtin.command:
+    argv:
+      - "{{ macterm_brew_prefix.stdout | trim }}/bin/brew"
+      - trust
+      - --formula
+      - jorgelbg/tap/pinentry-touchid
+  register: macterm_pinentry_trust
+  changed_when: macterm_pinentry_trust.stdout is search('(?m)^Trusted formula:')
+  become: false
+
+- name: '[fingerprint] Install pinentry packages'
   community.general.homebrew:
-    name: "{{ package }}"
+    name:
+      - pinentry
+      - pinentry-mac
+      - jorgelbg/tap/pinentry-touchid
+    path: "{{ macterm_brew_prefix.stdout | trim }}/bin"
     state: present
   register: macterm_package_install
   until: macterm_package_install is succeeded
+  retries: 3
+  delay: 2
   notify:
-  - Fix pinentry symlinks
-  - Reload gpg-agent
-  loop:
-    - pinentry  # pinentry-curses (touchid does not play well with Yubikey)
-    - pinentry-mac
-    - jorgelbg/tap/pinentry-touchid
-  loop_control:
-    loop_var: package
+    - Fix pinentry symlinks
+    - Reload gpg-agent
 
-- name: '[fingerprint] Configure ~/.gnupg/gpg-agent.conf according to brew info pinentry-touchid'
+- name: '[fingerprint] Ensure GnuPG configuration directory exists'
+  ansible.builtin.file:
+    path: ~/.gnupg
+    state: directory
+    mode: "0700"
+
+- name: '[fingerprint] Configure pinentry for GnuPG'
+  # Keep pinentry-curses active for YubiKey compatibility.
+  # Alternatives: pinentry-touchid and pinentry-mac.
   ansible.builtin.lineinfile:
     path: ~/.gnupg/gpg-agent.conf
-    regexp: '^pinentry-program '
-    line: "{{ item }}"
-  notify:
-  - Fix pinentry symlinks
-  - Reload gpg-agent
-  loop:
-    - "pinentry-program {{ macterm_brew_prefix.stdout }}/bin/pinentry-curses"
-    - "#pinentry-program {{ macterm_brew_prefix.stdout }}/bin/pinentry-touchid"
-    - "#pinentry-program {{ macterm_brew_prefix.stdout }}/bin/pinentry-mac"
+    regexp: '^\s*pinentry-program\s+'
+    line: "pinentry-program {{ macterm_brew_prefix.stdout | trim }}/bin/pinentry-curses"
+    create: true
+    mode: "0600"
+  notify: Reload gpg-agent
 
-- name: '[fingerprint] Disable "Save in Keychain" in pinentry-mac for pinentry-touchid to work'
+- name: '[fingerprint] Disable Save in Keychain for pinentry-mac'
   community.general.osx_defaults:
     domain: org.gpgtools.common
     key: DisableKeychain

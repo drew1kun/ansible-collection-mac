@@ -1,88 +1,71 @@
 ---
-# tasks file for ansible-mas
+# Tasks file for ansible-mas
 
-- name: '[mas] Ensure MAS is installed'
-  community.general.homebrew: name=mas state=present
-  register: mas_istall_result
-  until: mas_istall_result is succeeded
-
-- name: '[mas] Get correct brew prefix'
-  ansible.builtin.command: 'brew --prefix'
+- name: '[main] Get correct brew prefix'
+  ansible.builtin.command:
+    argv:
+      - brew
+      - --prefix
   environment:
-    PATH: "/opt/homebrew/bin:/usr/local/bin:{{ ansible_env.PATH }}"
+    PATH: "{{ ansible_facts['env']['PATH'] }}:/opt/homebrew/bin:/usr/local/bin"
   register: mas_brew_prefix
   changed_when: false
-
-- name: '[mas] Get MAS account status'
-  ansible.builtin.command: "{{ mas_brew_prefix.stdout }}/bin/mas account"
-  register: mas_account_result
-  failed_when: mas_account_result.rc > 1
   check_mode: false
-  changed_when: false
-  when: ansible_distribution_version is version('12', '<')
+  become: false
 
-# Unfortunately having this issue (Hope it will be fixed soon):
-# https://github.com/mas-cli/mas/issues/164
-- name: '[mas] Sign in to MAS when email and password are provided'
-  ansible.builtin.command: "{{ mas_brew_prefix.stdout }}/bin/mas signin {{ mas_email }} {{ mas_password }}"
-  register: mas_signin_result
-  when:
-    - ansible_distribution_version is version('10.13', '<')
-    - not mas_signin_dialog
-    - mas_email is trhuthy        # OR use (mas_email) see: https://medium.com/opsops/wft-bool-filter-in-ansible-e7e2fd7a148f
-    - mas_password is truthy
-    - mas_account_result.rc == 1  # should be switched to 0 or make an OR statement
+- name: '[main] Ensure MAS is installed'
+  community.general.homebrew:
+    name: mas
+    path: "{{ mas_brew_prefix.stdout | trim }}/bin"
+    state: present
+  register: mas_install_result
+  until: mas_install_result is succeeded
+  retries: 3
+  delay: 2
+  become: false
 
+- name: '[main] Manage App Store apps'
+  when: not ansible_check_mode
+  block:
+    - name: '[mas] List installed MAS apps'
+      ansible.builtin.command:
+        argv:
+          - "{{ mas_brew_prefix.stdout | trim }}/bin/mas"
+          - list
+      register: mas_list
+      changed_when: false
+      become: false
 
-- name: '[mas] Sign in to MAS when email is provided, and complete password and 2FA using dialog.'
-  ansible.builtin.command: "{{ mas_brew_prefix.stdout }}/bin/mas signin {{ mas_email }} {{ mas_password }} --dialog"
-  register: mas_signin_result
-  when:
-    - ansible_distribution_version is version('10.13', '<')
-    - mas_signin_dialog
-    - mas_account_result.rc == 1  # should be switched to 0 or make an OR statement
-    - mas_email is trhuthy        # OR use (mas_email) see: https://medium.com/opsops/wft-bool-filter-in-ansible-e7e2fd7a148f
+    - name: '[main] Ensure configured MAS apps are installed'
+      ansible.builtin.command:
+        argv:
+          - "{{ mas_brew_prefix.stdout | trim }}/bin/mas"
+          - install
+          - "{{ item.id | default(item) | string }}"
+      loop: "{{ mas_installed_apps }}"
+      loop_control:
+        label: "{{ item.name | default(item.id | default(item)) }}"
+      when: (item.id | default(item) | string) not in (mas_list.stdout | regex_findall('(?m)^[ \t]*([0-9]+)[ \t]+'))
+      changed_when: true
+      become: true
 
-- name: '[mas] List installed MAS apps'
-  ansible.builtin.command: "{{ mas_brew_prefix.stdout }}/bin/mas list"
-  register: mas_list
-  check_mode: false
-  changed_when: false
+    - name: '[main] Check for outdated App Store apps'
+      ansible.builtin.command:
+        argv:
+          - "{{ mas_brew_prefix.stdout | trim }}/bin/mas"
+          - outdated
+      register: mas_outdated
+      changed_when: false
+      become: false
+      when: mas_upgrade_all_apps | bool
 
-- name: '[mas] Ensure configured MAS apps are installed'
-  ansible.builtin.command: "{{ mas_brew_prefix.stdout }}/bin/mas install {{ item.id|default(item) }}"
-  with_items: "{{ mas_installed_apps }}"
-  when: (item.id | default(item) | string) not in mas_list.stdout
-
-# This module still does not provide idempotency:
-#- name: Ensure configured MAS apps are installed.
-#  community.general.mas:
-#    id: "{{ item.id|default(item) }}"
-#    state: present
-#    upgrade_all: "{{ mas_upgrade_all_apps|default(omit) }}"
-#  loop: "{{ mas_installed_apps|flatten(levels=1) }}"
-#  environment:
-#    PATH: "/opt/homebrew/bin:/usr/local/bin:{{ ansible_facts.env.PATH }}"
-
-# Configure AppStore Software update
-- name: '[mas] Determine if softwareupdate should install updates'
-  set_fact:
-    mas_macos_softwareupdate_action: >
-      {{ '--install' if mas_softwareupdate.install else '--download' }}
-
-- name: '[mas] Determine if softwareupdate should install all updates or recommended-only'
-  set_fact:
-    mas_macos_softwareupdate_updates: >
-      {{ '--recommended' if mas_softwareupdate.recommended else '--all' }}
-
-- name: '[mas] Run assembled command'
-  ansible.builtin.command: >
-    {{ 'softwareupdate '
-      + mas_macos_softwareupdate_action
-      + ' '
-      + mas_macos_softwareupdate_updates
-    }}
-  register: softwareupdate_assembled
-  changed_when:
-  - softwareupdate_assembled.rc != 0
-  - not 'No updates are available.' in softwareupdate_assembled.stderr
+    - name: '[main] Upgrade outdated App Store apps'
+      ansible.builtin.command:
+        argv:
+          - "{{ mas_brew_prefix.stdout | trim }}/bin/mas"
+          - upgrade
+      when:
+        - mas_upgrade_all_apps | bool
+        - mas_outdated.stdout is search('(?m)^[ \t]*[0-9]+[ \t]+')
+      changed_when: true
+      become: true

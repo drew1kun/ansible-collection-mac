@@ -1,9 +1,11 @@
+---
 galaxy_info:
   role_name: macterm
   author: drew1kun
-  description: Configure the terminal to use Solarized Colorscheme, Nerdfonts and Terminus powerline fonts
+  description: |
+    Configure the terminal to use Solarized Colorscheme, Nerdfonts and Terminus powerline fonts
   license: MIT
-  min_ansible_version: 1.2
+  min_ansible_version: "2.18"
   github_branch: master
   platforms:
     - name: MacOSX
@@ -15,6 +17,8 @@ galaxy_info:
     - terminal
     - iterm2
     - workstation
+
 dependencies:
-  - { role: drew1kun.fancyfonts.terminus_powerline, when: macterm_iterm2 }
-  - drew1kun.fancyfonts.nerdfonts
+  - role: drew1kun.fancyfonts.terminus_powerline
+    when: macterm_iterm2 | bool
+  - role: drew1kun.fancyfonts.nerdfonts
