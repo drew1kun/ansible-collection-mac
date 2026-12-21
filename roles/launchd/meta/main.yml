@@ -1,8 +1,17 @@
 ---
 galaxy_info:
+  role_name: launchd
   author: drew1kun
-  description: Provision and validate macOS launchd property lists
-  min_ansible_version: '2.15'
-collections:
-  - community.general
-dependencies: []
+  description: |
+    Provision and validate macOS launchd property lists
+  min_ansible_version: "2.15"
+  platforms:
+    - name: MacOSX
+      versions:
+        - all
+  galaxy_tags:
+    - launchd
+    - launchctl
+    - init
+    - macos
+    - osx
