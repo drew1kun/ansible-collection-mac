@@ -1,7 +1,7 @@
 ---
 namespace: drew1kun
 name: mac
-version: 1.2.1
+version: 1.2.2
 readme: README.md
 authors:
   - drew1kun <10493450+drew1kun@users.noreply.github.com>
@@ -32,6 +32,5 @@ issues: https://github.com/drew1kun/ansible-collection-mac/issues
 
 build_ignore:
   - signatures
-  - scripts
   - '*.tar.gz'
   - .git
