@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: pf
+  author: drew1kun
+  description: |
+    Ansible role that configures pf firewall creating custom anchors.
+  license: MIT
+  min_ansible_version: 1.2
+  github_branch: master
+  platforms:
+    - name: MacOSX
+      versions:
+        - all
+  galaxy_tags:
+    - pfctl
+    - firewall
+    - macos
+    - osx

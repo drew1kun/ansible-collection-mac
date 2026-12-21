@@ -1,0 +1,32 @@
+{%- macro plist(value, depth=1) -%}
+{%- set pad = '    ' * depth -%}
+{%- if value is boolean -%}
+{{ pad }}<{{ 'true' if value else 'false' }}/>
+{%- elif value is integer -%}
+{{ pad }}<integer>{{ value }}</integer>
+{%- elif value is float -%}
+{{ pad }}<real>{{ value }}</real>
+{%- elif value is string -%}
+{{ pad }}<string>{{ value | e }}</string>
+{%- elif value is mapping -%}
+{{ pad }}<dict>
+{% for key, item in value.items() %}
+{{ pad }}    <key>{{ (key | e) if key is string else (unsupported_plist_key | mandatory) }}</key>
+{{ plist(item, depth + 1) }}
+{% endfor %}
+{{ pad }}</dict>
+{%- elif value is sequence -%}
+{{ pad }}<array>
+{% for item in value %}
+{{ plist(item, depth + 1) }}
+{% endfor %}
+{{ pad }}</array>
+{%- else -%}
+{{ unsupported_plist_value | mandatory }}
+{%- endif -%}
+{%- endmacro -%}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+{{ plist(launchd_plist) }}
+</plist>

@@ -1,0 +1,17 @@
+# Custom host firewall, attached under {{ pf_anchor_name }}.
+# Do not load this file as a root ruleset.
+
+{% for item in pf_conf %}
+{% if item.enabled | default(true) %}
+{% if item.type == 'include' %}
+include "{{ pf_anchor_dir }}/{{ item.file }}"
+{% elif item.type == 'anchor' %}
+anchor "{{ item.name }}"
+{% endif %}
+{% endif %}
+{% endfor %}
+{% for item in pf_conf %}
+{% if item.type == 'anchor' and (item.enabled | default(true)) and (item.load | default(false)) %}
+load anchor "{{ item.name }}" from "{{ pf_anchor_dir }}/{{ item.file }}"
+{% endif %}
+{% endfor %}

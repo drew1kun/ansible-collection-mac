@@ -1,0 +1,27 @@
+---
+launchd_type: daemon
+launchd_group: wheel
+launchd_mode: '0644'
+
+# Desired state:
+# Whether to manage the service runtime state.
+launchd_manage_service: false
+
+# Persistent service enablement.
+launchd_enabled: true
+
+# Whether the service should be registered with launchd.
+launchd_loaded: true
+
+# Plist definition to be generated:
+# keys must be launchd-supported directives, e.g.
+launchd_plist:
+  Label: "pf.emerging-threats.rules-update"
+  ProgramArguments:
+    - emerging-threats-update.sh
+    - --domain=com.domain.my
+  StartCalendarInterval:
+    Hour: 22
+    Minute: 5
+  StandardOutPath: "/var/log/emerging-threats.log"
+  StandardErrorPath: "/var/log/emerging-threats.log"

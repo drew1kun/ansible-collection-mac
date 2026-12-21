@@ -1,0 +1,26 @@
+---
+- name: "[post_validate] Deployed configuration validation"
+  become: true
+  block:
+    - name: "[post_validate] Validate child anchor configurations"
+      ansible.builtin.command:
+        argv:
+          - /sbin/pfctl
+          - -a
+          - "{{ pf_anchor_name }}/{{ item.name }}"
+          - -vnf
+          - "{{ pf_anchor_dir }}/{{ item.file }}"
+      changed_when: false
+      loop: "{{ pf_conf | selectattr('type', 'equalto', 'anchor') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: "[post_validate] Validate main configuration"
+      ansible.builtin.command:
+        argv:
+          - /sbin/pfctl
+          - -a
+          - "{{ pf_anchor_name }}"
+          - -vnf
+          - "{{ pf_anchor_dir }}/main.conf"
+      changed_when: false

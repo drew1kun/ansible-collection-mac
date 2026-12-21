@@ -1,0 +1,62 @@
+---
+- name: "[main] {{ launchd_plist.Label ~ ': Pre-configuration validation' }}"
+  ansible.builtin.import_tasks: pre_validate.yml
+  tags: &launchd_tags
+    - launchd
+
+- name: "[main] Resolve user home directory"
+  when: launchd_type == 'user_agent'
+  tags: *launchd_tags
+  block:
+    - name: "[main] {{ launchd_plist.Label ~ ': Query local directory services' }}"
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/dscl
+          - .
+          - -read
+          - "/Users/{{ launchd_owner }}"
+          - NFSHomeDirectory
+      register: launchd_home_result
+      changed_when: false
+      check_mode: false
+
+    - name: "[main] {{ launchd_plist.Label ~ ': Validate resolved home directory' }}"
+      ansible.builtin.assert:
+        that:
+          - launchd_home_result.stdout is match('^NFSHomeDirectory: /[^\n]+$')
+
+- name: "[main] {{ launchd_plist.Label ~ ': Provision property list' }}"
+  become: true
+  tags: *launchd_tags
+  vars:
+    launchd_directory: >-
+      {{ '/Library/LaunchDaemons' if launchd_type == 'daemon' else
+         '/Library/LaunchAgents' if launchd_type == 'agent' else
+         (launchd_home_result.stdout | regex_replace('^NFSHomeDirectory: ', '')) ~ '/Library/LaunchAgents' }}
+  block:
+    - name: "[main] {{ launchd_plist.Label ~ ': Create user LaunchAgents directory' }}"
+      ansible.builtin.file:
+        path: "{{ launchd_directory }}"
+        state: directory
+        owner: "{{ launchd_owner }}"
+        group: "{{ launchd_group }}"
+        mode: '0755'
+      when: launchd_type == 'user_agent'
+
+    - name: "[main] {{ launchd_plist.Label ~ ': Deploy property list' }}"
+      ansible.builtin.template:
+        src: launchd.plist.j2
+        dest: "{{ launchd_directory }}/{{ launchd_plist.Label }}.plist"
+        owner: "{{ launchd_owner }}"
+        group: "{{ launchd_group }}"
+        mode: "{{ launchd_mode }}"
+        validate: '/usr/bin/plutil -lint %s'
+      register: launchd_deployment
+
+- name: "[main] {{ launchd_plist.Label ~ ': Reconcile service state' }}"
+  ansible.builtin.import_tasks: service.yml
+  when:
+    - launchd_manage_service
+    - not ansible_check_mode
+  tags:
+    - launchd

@@ -1,0 +1,104 @@
+---
+- name: "[service] {{ launchd_plist.Label ~ ': Validate supported service type' }}"
+  ansible.builtin.assert:
+    that:
+      - launchd_type == 'daemon'
+    fail_msg: >-
+      Runtime service management currently supports
+      system LaunchDaemons only.
+
+- name: "[service] Manage LaunchDaemon"
+  become: true
+  vars:
+    _launchd_target: "system/{{ launchd_plist.Label }}"
+    _launchd_path: "/Library/LaunchDaemons/{{ launchd_plist.Label }}.plist"
+
+  block:
+    - name: "[service] {{ launchd_plist.Label ~ ': Query persistent service state' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - print-disabled
+          - system
+      register: _launchd_disabled
+      changed_when: false
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Query runtime service state' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - print
+          - "{{ _launchd_target }}"
+      register: _launchd_status
+      changed_when: false
+      failed_when:
+        - _launchd_status.rc != 0
+        - "'Could not find service' not in _launchd_status.stderr"
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Determine current service state' }}"
+      ansible.builtin.set_fact:
+        _launchd_is_disabled: >-
+          {{
+            (
+              _launchd_disabled.stdout
+              | regex_search(
+                  '"' ~ (launchd_plist.Label | regex_escape)
+                  ~ '"\s*=>\s*(disabled|true)'
+                )
+            ) is not none
+          }}
+        _launchd_is_loaded: "{{ _launchd_status.rc == 0 }}"
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Enable service' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - enable
+          - "{{ _launchd_target }}"
+      changed_when: true
+      when:
+        - launchd_enabled
+        - _launchd_is_disabled
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Disable service' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - disable
+          - "{{ _launchd_target }}"
+      changed_when: true
+      when:
+        - not launchd_enabled
+        - not _launchd_is_disabled
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Unload service' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - bootout
+          - "{{ _launchd_target }}"
+      changed_when: true
+      when:
+        - _launchd_is_loaded
+        - not launchd_loaded or launchd_deployment.changed
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Load service' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - bootstrap
+          - system
+          - "{{ _launchd_path }}"
+      changed_when: true
+      when:
+        - launchd_loaded
+        - not _launchd_is_loaded or launchd_deployment.changed
+
+    - name: "[service] {{ launchd_plist.Label ~ ': Verify loaded service' }}"
+      ansible.builtin.command:
+        argv:
+          - /bin/launchctl
+          - print
+          - "{{ _launchd_target }}"
+      changed_when: false
+      when: launchd_loaded

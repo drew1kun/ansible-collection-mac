@@ -1,0 +1,54 @@
+---
+# defaults file for ansible-pf
+
+pf_domain: com.domain.my
+pf_anchor_dir: "/etc/pf.anchors/{{ pf_domain }}"
+
+# Validate pf configuration after deployment:
+pf_validate: true
+pf_anchor_name: "com.apple/000.{{ pf_domain }}"
+
+# Rules must be in order:
+# options, normalization, queueing, translation, filtering
+pf_conf:
+  # 0 - Macros
+  - type: include
+    file: macros/interfaces.conf
+    conf: |
+      # Interface definitions
+  - type: include
+    file: macros/networks.conf
+    conf: |
+      # Network definitions
+
+  # 2 - Translation
+  - type: include
+    file: translation/rdr.conf
+    conf: |
+      # Inactive redirection rules
+    enabled: false
+
+  # 3 - Filtering
+  - type: include
+    file: filter/baseline.conf
+    conf: |
+      # Baseline filtering rules
+  - type: include
+    file: filter/infrastructure.conf
+    conf: |
+      # Infrastructure services
+  - type: include
+    file: filter/sharing.conf
+    conf: |
+      # Internet Sharing infrastructure
+  - type: include
+    file: translation/nat.conf
+    conf: |
+      # NAT rules
+    enabled: false
+  - type: anchor
+    name: services
+    file: filter/services.conf
+    load: true
+    conf: |
+      # Service-specific filtering

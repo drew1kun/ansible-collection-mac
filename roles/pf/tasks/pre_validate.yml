@@ -1,0 +1,58 @@
+---
+# tasks file for ansible-pf
+
+- name: "[pre_validate] Pre-configuration validation tasks"
+  block:
+    - name: "[pre_validate] Validate role parameters"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Darwin'
+          - pf_domain is string
+          - pf_domain is match('^[a-z0-9][a-z0-9_.-]*$')
+          - pf_conf is sequence
+          - pf_conf is not string
+          - pf_conf is not mapping
+          - pf_validate is boolean
+        fail_msg: "Invalid main role configuration."
+
+    - name: "[pre_validate] Validate configuration entries"
+      ansible.builtin.assert:
+        that:
+          - item is mapping
+          - item.type is defined
+          - item.type in ['include', 'anchor']
+          - item.file is defined
+          - item.file is string
+          - item.file is match('^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$')
+          - item.conf is defined
+          - item.conf is string
+          - item.enabled is not defined or item.enabled is boolean
+          - item.load is not defined or item.load is boolean
+        fail_msg: "Invalid configuration entry."
+      loop: "{{ pf_conf }}"
+      loop_control:
+        label: "{{ item.file | default('?') }}"
+
+    - name: "[pre_validate] Validate child anchor names"
+      ansible.builtin.assert:
+        that:
+          - item.name is defined
+          - item.name is string
+          - item.name is match('^[a-z0-9][a-z0-9_.-]*$')
+      loop: "{{ pf_conf | selectattr('type', 'equalto', 'anchor') | list }}"
+      loop_control:
+        label: "{{ item.file }}"
+
+    - name: "[pre_validate] Reject duplicate configuration paths"
+      ansible.builtin.assert:
+        that:
+          - (pf_conf | map(attribute='file') | list | length) == (pf_conf | map(attribute='file') | unique | list | length)
+        fail_msg: "Duplicate configuration paths."
+
+    - name: "[pre_validate] Reject duplicate child anchor names"
+      vars:
+        pf_names: "{{ pf_conf | selectattr('type', 'equalto', 'anchor') | map(attribute='name') | list }}"
+      ansible.builtin.assert:
+        that:
+          - (pf_names | length) == (pf_names | unique | list | length)
+        fail_msg: "Duplicate child anchor names."

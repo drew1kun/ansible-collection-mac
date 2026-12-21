@@ -118,6 +118,18 @@ git worktree add --detach \
     "${release_dir}/source" \
     "v${release_tag}"
 
+# Validate role README files:
+for role in "${release_dir}/source/roles/"*/; do
+    [[ -d "${role}" ]] || continue
+
+    if [[ ! -s "${role}README.md" ]]; then
+        echo "ERROR: Missing or empty ${role}README.md" >&2
+        exit 1
+    fi
+done
+
+echo "All role README files validated successfully."
+
 # Build collection:
 ansible-galaxy collection build \
     "${release_dir}/source" \

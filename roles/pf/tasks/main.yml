@@ -1,0 +1,60 @@
+---
+# tasks file for ansible-pf
+
+- name: "[main] Pre-configuration validation"
+  ansible.builtin.import_tasks: pre_validate.yml
+  tags: &pf_tags
+    - pf
+
+- name: "[main] Filesystem layout"
+  become: true
+  tags: *pf_tags
+  block:
+    - name: "[main] Create domain anchor directory"
+      ansible.builtin.file:
+        path: "{{ pf_anchor_dir }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: '0755'
+
+    - name: "[main] Create configuration directories"
+      ansible.builtin.file:
+        path: "{{ pf_anchor_dir }}/{{ item }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: '0755'
+      loop: "{{ pf_conf | map(attribute='file') | map('dirname') | unique | list }}"
+      loop_control:
+        label: "{{ item }}"
+
+- name: "[main] Configuration deployment"
+  become: true
+  tags: *pf_tags
+  block:
+    - name: "[main] Deploy configuration files"
+      ansible.builtin.copy:
+        content: "{{ item.conf }}"
+        dest: "{{ pf_anchor_dir }}/{{ item.file }}"
+        owner: root
+        group: wheel
+        mode: '0644'
+      loop: "{{ pf_conf }}"
+      loop_control:
+        label: "{{ item.file }}"
+
+    - name: "[main] Deploy main configuration"
+      ansible.builtin.template:
+        src: main.conf.j2
+        dest: "{{ pf_anchor_dir }}/main.conf"
+        owner: root
+        group: wheel
+        mode: '0644'
+
+- name: "[main] Post-configuration validation"
+  ansible.builtin.import_tasks: post_validate.yml
+  when:
+    - not ansible_check_mode
+    - pf_validate
+  tags: *pf_tags

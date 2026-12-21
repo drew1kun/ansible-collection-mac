@@ -1,0 +1,31 @@
+---
+- name: "[pre_validate] {{ launchd_plist.Label ~ ': Validate role parameters' }}"
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'Darwin'
+      - launchd_type is defined
+      - launchd_type in ['daemon', 'agent', 'user_agent']
+      - launchd_owner is defined
+      - launchd_owner is string
+      - launchd_owner is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+      - launchd_type == 'user_agent' or launchd_owner == 'root'
+      - launchd_type != 'user_agent' or launchd_owner != 'root'
+      - launchd_group is string
+      - launchd_mode is string
+      - launchd_mode in ['0600', '0640', '0644']
+      - launchd_plist is defined
+      - launchd_plist is mapping
+      - launchd_plist.Label is defined
+      - launchd_plist.Label is string
+      - launchd_plist.Label is match('^[A-Za-z0-9_][A-Za-z0-9_.-]*$')
+    fail_msg: Invalid launchd configuration.
+
+- name: "[pre_validate] {{ launchd_plist.Label ~ ': Validate service management parameters' }}"
+  ansible.builtin.assert:
+    that:
+      - launchd_manage_service is boolean
+      - launchd_enabled is boolean
+      - launchd_loaded is boolean
+      - not launchd_loaded or launchd_enabled
+    fail_msg: "Invalid launchd service management parameters."
+  when: launchd_manage_service
